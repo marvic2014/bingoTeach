@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bingo Master Template - Universal Pool</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .bingo-grid {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+        }
+        .bingo-cell {
+            aspect-ratio: 1 / 1;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            text-align: center;
+            border: 1px solid #000;
+            font-weight: 800;
+            font-size: 1.5rem;
+            cursor: pointer;
+            transition: all 0.2s;
+            position: relative;
+        }
+        .bingo-cell:hover:not(.marked):not(.locked) {
+            background-color: #f1f5f9;
+        }
+        .bingo-cell.marked {
+            background-color: #3b82f6 !important;
+            color: white;
+            cursor: default;
+        }
+        .bingo-cell.locked {
+            background-color: #fee2e2;
+            color: #ef4444;
+            cursor: not-allowed;
+        }
+        .cooldown-overlay {
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(255, 255, 255, 0.95);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 10;
+        }
+        .bingo-header {
+            font-weight: bold;
+            font-size: 1.5rem;
+            background-color: #1e293b;
+            color: white;
+            border: 1px solid #000;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 min-h-screen flex flex-col items-center p-4 font-sans">
+
+    <!-- START SCREEN -->
+    <div id="setup-screen" class="max-w-md w-full bg-white p-8 rounded-3xl shadow-2xl text-center mt-10 border border-slate-200">
+        <div class="mb-6">
+            <h1 id="main-title" class="text-4xl font-black text-slate-900 tracking-tighter italic">BINGO!</h1>
+            <p id="sub-title" class="text-slate-500 font-medium italic">Universal Pool Edition</p>
+        </div>
+        
+        <button onclick="drawRandomCard()" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-5 px-6 rounded-2xl transition-all transform hover:scale-[1.02] shadow-lg text-xl mb-6 active:scale-95">
+            Generate Random Card
+        </button>
+        
+        <div class="flex gap-2 mb-8">
+            <input type="number" id="manual-id" placeholder="Card # (1-1000)" min="1" max="1000" class="flex-grow border-2 border-slate-100 rounded-xl px-4 py-3 focus:border-blue-500 outline-none transition-colors">
+            <button onclick="loadSpecificCard()" class="bg-slate-800 text-white px-6 py-3 rounded-xl font-bold hover:bg-black transition-colors">Load</button>
+        </div>
+
+        <!-- TEACHER DASHBOARD -->
+        <div id="teacher-controls" class="pt-6 border-t border-slate-100">
+            <p class="text-[10px] text-slate-400 mb-3 uppercase font-black tracking-widest">Teacher Setup</p>
+            <div class="grid grid-cols-1 gap-2">
+                <button onclick="openTeacherMode()" class="w-full py-3 px-4 bg-white border-2 border-slate-100 text-slate-600 rounded-xl font-bold hover:bg-slate-50 transition-all flex items-center justify-center gap-2">
+                    Manage Master Question Pool
+                </button>
+                <div id="share-area" class="hidden mt-2 p-3 bg-green-50 border border-green-200 rounded-xl">
+                    <p class="text-[9px] text-green-700 font-bold uppercase mb-2">Custom Pool Ready</p>
+                    <button id="copy-btn" onclick="generateShareLink()" class="w-full py-2 bg-green-600 text-white rounded-lg font-bold text-xs hover:bg-green-700 transition-colors">Copy Link for Students</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- GAME BOARD SCREEN -->
+    <div id="game-screen" class="hidden w-full max-w-2xl bg-white p-6 rounded-3xl shadow-2xl mt-4 border border-slate-200">
+        <div class="flex justify-between items-center mb-6">
+            <div class="text-left">
+                <h2 id="card-label" class="font-black text-2xl text-slate-900 italic">Card #--</h2>
+                <p class="text-xs font-bold text-slate-400 uppercase tracking-widest">Questions pulled from Master Pool</p>
+            </div>
+            <button onclick="showExitConfirm()" class="bg-red-500 text-white px-5 py-2.5 rounded-xl font-bold hover:bg-red-600 transition-all shadow-sm text-sm">
+                Exit Game
+            </button>
+        </div>
+
+        <div id="bingo-board" class="bingo-grid border-2 border-slate-900 rounded-lg overflow-hidden shadow-lg bg-slate-900 gap-[1px]"></div>
+    </div>
+
+    <!-- EXIT CONFIRMATION -->
+    <div id="exit-modal" class="hidden fixed inset-0 bg-slate-900/80 backdrop-blur-sm z-[300] flex items-center justify-center p-4">
+        <div class="bg-white p-8 rounded-3xl max-w-sm w-full text-center shadow-2xl">
+            <h3 class="text-xl font-black text-slate-800 mb-2">Quit Game?</h3>
+            <p class="text-slate-500 mb-6 leading-tight">All current progress on this card will be lost.</p>
+            <div class="flex gap-3">
+                <button onclick="hideExitConfirm()" class="flex-1 py-3 bg-slate-100 text-slate-600 rounded-xl font-bold hover:bg-slate-200">Back</button>
+                <button onclick="forceExit()" class="flex-1 py-3 bg-red-600 text-white rounded-xl font-bold hover:bg-red-700">Exit</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- TEACHER DATABASE EDITOR (UNIVERSAL POOL) -->
+    <div id="teacher-screen" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
+        <div class="bg-white w-full max-w-4xl rounded-3xl shadow-2xl flex flex-col max-h-[90vh]">
+            <div class="p-6 border-b border-slate-100 flex justify-between items-center bg-slate-50 rounded-t-3xl">
+                <div>
+                    <h2 class="text-2xl font-black text-slate-800">Master Question Pool</h2>
+                    <p class="text-xs text-slate-500">Provide at least 25 questions to avoid repeats.</p>
+                </div>
+                <div class="flex gap-2">
+                    <button onclick="addNewQuestion()" class="bg-blue-600 text-white px-4 py-2 rounded-xl font-bold text-sm hover:bg-blue-700">+ Add New</button>
+                    <button onclick="closeTeacherMode()" class="bg-slate-800 text-white px-4 py-2 rounded-xl font-bold text-sm hover:bg-black">Save & Close</button>
+                </div>
+            </div>
+            <div id="bank-editor" class="flex-grow overflow-y-auto p-6 space-y-4 bg-white"></div>
+        </div>
+    </div>
+
+    <!-- QUESTION POPUP -->
+    <div id="modal" class="hidden fixed inset-0 bg-slate-900/80 backdrop-blur-md z-[200] flex items-center justify-center p-4">
+        <div class="bg-white w-full max-w-lg rounded-3xl shadow-2xl overflow-hidden">
+            <div class="bg-slate-800 p-6 text-white">
+                <p class="text-xs font-bold uppercase tracking-widest opacity-80">Square Number</p>
+                <span id="modal-number" class="text-4xl font-black italic">#--</span>
+            </div>
+            <div class="p-8">
+                <p class="text-slate-400 text-xs font-bold uppercase mb-2">Definition / Clue:</p>
+                <p id="question-text" class="text-xl font-bold text-slate-800 mb-8 leading-tight"></p>
+                <div id="options-container" class="grid grid-cols-1 gap-3"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Universal Pool State
+        let MASTER_POOL = [
+            { term: "Slope", def: "Rate of change or steepness of a line" },
+            { term: "Origin", def: "The point (0, 0) on a coordinate plane" },
+            { term: "Coefficient", def: "Numerical factor of a term containing a variable" },
+            { term: "Binomial", def: "A polynomial with exactly two terms" },
+            { term: "Monomial", def: "A polynomial with exactly one term" },
+            { term: "Trinomial", def: "A polynomial with exactly three terms" },
+            { term: "Constant", def: "A number that does not change" },
+            { term: "Inequality", def: "Uses symbols like <, >, or ≤ to compare expressions" },
+            { term: "Parallel", def: "Lines with the same slope that never intersect" },
+            { term: "Perpendicular", def: "Lines with negative reciprocal slopes" },
+            { term: "GCF", def: "The largest factor shared by terms" },
+            { term: "Term", def: "A single number, variable, or product" },
+            { term: "Expression", def: "A mathematical phrase without an equals sign" },
+            { term: "Factoring", def: "Rewriting an expression as a product of factors" },
+            { term: "Ordered Pair", def: "Coordinates (x, y) used to locate a point" },
+            { term: "Output", def: "The result of a function (usually y)" },
+            { term: "Input", def: "The value put into a function (usually x)" },
+            { term: "Variable", def: "A letter used to represent a number" },
+            { term: "Linear", def: "An equation that forms a straight line" },
+            { term: "Intercept", def: "Where a line crosses an axis" },
+            { term: "Function", def: "A relation where every input has one output" },
+            { term: "Domain", def: "The set of all possible input values" },
+            { term: "Range", def: "The set of all possible output values" },
+            { term: "Absolute Value", def: "The distance a number is from zero" },
+            { term: "Quadratic", def: "An equation where the highest power is 2" }
+        ];
+
+        let cellQuestions = {}; 
+
+        function mulberry32(a) {
+            return function() {
+              let t = a += 0x6D2B79F5;
+              t = Math.imul(t ^ t >>> 15, t | 1);
+              t ^= t + Math.imul(t ^ t >>> 7, t | 61);
+              return ((t ^ t >>> 14) >>> 0) / 4294967296;
+            }
+        }
+
+        function shuffle(array, seedFunc) {
+            let m = array.length, t, i;
+            let random = seedFunc || Math.random;
+            while (m) {
+                i = Math.floor(random() * m--);
+                t = array[m];
+                array[m] = array[i];
+                array[i] = t;
+            }
+            return array;
+        }
+
+        function drawRandomCard() { renderCard(Math.floor(Math.random() * 1000) + 1); }
+
+        function loadSpecificCard() {
+            const id = parseInt(document.getElementById('manual-id').value);
+            if (id >= 1 && id <= 1000) renderCard(id);
+            else alert("Enter a number between 1 and 1000");
+        }
+
+        function renderCard(cardId) {
+            const board = document.getElementById('bingo-board');
+            board.innerHTML = "";
+            document.getElementById('card-label').innerText = `Card #${cardId}`;
+            
+            const seed = mulberry32(cardId + 777);
+            const ranges = { B: [1,15], I: [16,30], N: [31,45], G: [46,60], O: [61,75] };
+            cellQuestions = {};
+
+            const cardVocabPool = shuffle([...MASTER_POOL], seed);
+            let poolIdx = 0;
+
+            ['B','I','N','G','O'].forEach((l, colIdx) => {
+                const head = document.createElement('div');
+                head.className = "bingo-header flex justify-center items-center h-14";
+                head.innerText = l;
+                board.appendChild(head);
+
+                const nums = Array.from({length: ranges[l][1]-ranges[l][0]+1}, (_, i) => i + ranges[l][0]);
+                const shuffledNums = shuffle([...nums], seed).slice(0, 5);
+
+                for(let i=0; i<5; i++) {
+                    const question = cardVocabPool[poolIdx % cardVocabPool.length];
+                    cellQuestions[`${l}-${i}`] = { num: shuffledNums[i], letter: l, correctItem: question };
+                    poolIdx++;
+                }
+            });
+
+            for (let row = 0; row < 5; row++) {
+                ['B', 'I', 'N', 'G', 'O'].forEach(l => {
+                    const cell = document.createElement('div');
+                    const cellKey = `${l}-${row}`;
+                    const data = cellQuestions[cellKey];
+                    cell.id = `cell-${cellKey}`;
+                    cell.className = "bingo-cell bg-white text-slate-900 border-slate-200";
+                    if (l === 'N' && row === 2) {
+                        cell.className += " marked bg-slate-100";
+                        cell.innerHTML = "<span class='text-[10px] text-blue-600 font-black'>FREE</span>";
+                    } else {
+                        cell.innerText = data.num;
+                        cell.onclick = () => handleCellClick(cellKey);
+                    }
+                    board.appendChild(cell);
+                });
+            }
+            
+            document.getElementById('setup-screen').classList.add('hidden');
+            document.getElementById('game-screen').classList.remove('hidden');
+        }
+
+        function handleCellClick(cellKey) {
+            const cell = document.getElementById(`cell-${cellKey}`);
+            if (cell.classList.contains('marked') || cell.classList.contains('locked')) return;
+            
+            const data = cellQuestions[cellKey];
+            const modal = document.getElementById('modal');
+            const questionText = document.getElementById('question-text');
+            const optionsContainer = document.getElementById('options-container');
+            
+            document.getElementById('modal-number').innerText = `#${data.num}`;
+            questionText.innerText = `"${data.correctItem.def}"`;
+            
+            const distractors = MASTER_POOL.filter(t => t.term !== data.correctItem.term).sort(() => Math.random() - 0.5).slice(0, 3);
+            const options = shuffle([data.correctItem, ...distractors]);
+
+            optionsContainer.innerHTML = "";
+            options.forEach(opt => {
+                const btn = document.createElement('button');
+                btn.className = "w-full text-left p-5 rounded-2xl border-2 border-slate-100 hover:border-slate-800 transition-all font-bold text-slate-700";
+                btn.innerText = opt.term;
+                btn.onclick = () => {
+                    if (opt.term === data.correctItem.term) {
+                        cell.classList.add('marked');
+                        modal.classList.add('hidden');
+                    } else {
+                        startCooldown(cell);
+                        modal.classList.add('hidden');
+                    }
+                };
+                optionsContainer.appendChild(btn);
+            });
+            modal.classList.remove('hidden');
+        }
+
+        function startCooldown(cell) {
+            cell.classList.add('locked');
+            let seconds = 30;
+            const overlay = document.createElement('div');
+            overlay.className = "cooldown-overlay";
+            cell.appendChild(overlay);
+            const timer = setInterval(() => {
+                seconds--;
+                overlay.innerHTML = `<div class="text-[8px] font-black text-red-600 mb-1">LOCKED</div><div class="text-xl font-black">${seconds}</div>`;
+                if (seconds <= 0) {
+                    clearInterval(timer);
+                    cell.classList.remove('locked');
+                    if (cell.contains(overlay)) cell.removeChild(overlay);
+                }
+            }, 1000);
+        }
+
+        function showExitConfirm() { document.getElementById('exit-modal').classList.remove('hidden'); }
+        function hideExitConfirm() { document.getElementById('exit-modal').classList.add('hidden'); }
+        function forceExit() {
+            document.getElementById('exit-modal').classList.add('hidden');
+            document.getElementById('game-screen').classList.add('hidden');
+            document.getElementById('setup-screen').classList.remove('hidden');
+            document.getElementById('manual-id').value = "";
+            document.getElementById('bingo-board').innerHTML = "";
+        }
+
+        function openTeacherMode() {
+            document.getElementById('teacher-screen').classList.remove('hidden');
+            loadBankEditor();
+        }
+        function closeTeacherMode() { 
+            document.getElementById('teacher-screen').classList.add('hidden');
+            document.getElementById('share-area').classList.remove('hidden');
+        }
+
+        function addNewQuestion() {
+            MASTER_POOL.unshift({ term: "New Term", def: "New Definition" });
+            loadBankEditor();
+        }
+
+        function removeQuestion(idx) {
+            if (MASTER_POOL.length <= 1) return alert("Must have at least one question.");
+            MASTER_POOL.splice(idx, 1);
+            loadBankEditor();
+        }
+        
+        function loadBankEditor() {
+            const editor = document.getElementById('bank-editor');
+            editor.innerHTML = "";
+            MASTER_POOL.forEach((item, idx) => {
+                const row = document.createElement('div');
+                row.className = "flex gap-3 items-start p-4 bg-slate-50 rounded-2xl border border-slate-200 group relative";
+                row.innerHTML = `
+                    <div class="flex-grow grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div>
+                            <label class="text-[9px] font-bold text-slate-400 uppercase">Term / Word</label>
+                            <input type="text" value="${item.term}" class="w-full text-sm font-black p-2 border rounded-lg focus:border-blue-500 outline-none" 
+                                oninput="MASTER_POOL[${idx}].term = this.value">
+                        </div>
+                        <div>
+                            <label class="text-[9px] font-bold text-slate-400 uppercase">Definition / Clue</label>
+                            <textarea class="w-full text-xs p-2 border rounded-lg focus:border-blue-500 outline-none" rows="1" 
+                                oninput="MASTER_POOL[${idx}].def = this.value">${item.def}</textarea>
+                        </div>
+                    </div>
+                    <button onclick="removeQuestion(${idx})" class="mt-4 p-2 text-slate-400 hover:text-red-500 transition-colors">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                        </svg>
+                    </button>
+                `;
+                editor.appendChild(row);
+            });
+        }
+
+        // UPDATED: Implementation of the Share Link
+        function generateShareLink() {
+            try {
+                // 1. Convert current pool to a Base64 string
+                const dataStr = btoa(JSON.stringify(MASTER_POOL));
+                
+                // 2. Build the final URL (stripping existing query params first)
+                const baseUrl = window.location.href.split('?')[0];
+                const finalUrl = `${baseUrl}?bank=${dataStr}&mode=student`;
+                
+                // 3. Modern Copy to Clipboard
+                const temp = document.createElement('textarea');
+                temp.value = finalUrl;
+                document.body.appendChild(temp);
+                temp.select();
+                document.execCommand('copy');
+                document.body.removeChild(temp);
+                
+                // 4. Visual Feedback
+                const btn = document.getElementById('copy-btn');
+                const originalText = btn.innerText;
+                btn.innerText = "✓ LINK COPIED!";
+                btn.classList.replace('bg-green-600', 'bg-black');
+                
+                setTimeout(() => {
+                    btn.innerText = originalText;
+                    btn.classList.replace('bg-black', 'bg-green-600');
+                }, 3000);
+
+            } catch (err) {
+                console.error("Link generation failed", err);
+                alert("Could not generate link. The pool might be too large.");
+            }
+        }
+
+        window.addEventListener('DOMContentLoaded', () => {
+            const urlParams = new URLSearchParams(window.location.search);
+            const sharedData = urlParams.get('bank');
+            const mode = urlParams.get('mode');
+
+            if (sharedData) {
+                try {
+                    MASTER_POOL = JSON.parse(atob(sharedData));
+                } catch (e) { console.error("Failed to load pool"); }
+            }
+
+            if (mode === 'student') {
+                document.getElementById('teacher-controls').classList.add('hidden');
+                document.getElementById('main-title').innerText = "STUDENT BINGO";
+            }
+        });
+    </script>
+</body>
+</html>
